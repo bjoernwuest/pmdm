@@ -3111,6 +3111,7 @@ export async function getRequestMetaForScript(
     productTypeIdentifier: string | null;
     productTypeName: string | null;
     productNumber: string;
+    productToUpdate: string | null;
     createdBy: string | null;
 } | null> {
     const rows = await db
@@ -3120,6 +3121,7 @@ export async function getRequestMetaForScript(
             productTypeIdentifier: ProductRequests.productType,
             productTypeName: ProductTypes.name,
             productNumber: ProductRequests.productNumber,
+            productToUpdate: ProductRequests.productToUpdate,
             createdBy: ProductRequests.createdBy,
         })
         .from(ProductRequests)
@@ -3134,6 +3136,7 @@ export async function getRequestMetaForScript(
         productTypeIdentifier: r.productTypeIdentifier ?? null,
         productTypeName: r.productTypeName ?? null,
         productNumber: r.productNumber!,
+        productToUpdate: r.productToUpdate ?? null,
         createdBy: r.createdBy ?? null,
     };
 }

@@ -19,8 +19,11 @@ declare type DataTypeType = {
     disabled: boolean;
     description: string | null;
     kind: string;
-    mandatory: boolean;
-    requestorCanEdit: boolean;
+    mandatory: string;
+    mandatory_script: string | null;
+    requestorCanEdit: string;
+    requestorCanEdit_script: string | null;
+    isHeader: boolean;
     config: Record<string, unknown>;
     owner: string;
     createdAt: string;
@@ -33,6 +36,7 @@ declare type ProductRequestType = {
     identifier: string;
     productType: string | null;
     productNumber: string;
+    productToUpdate: string | null;
     status: string;
     createdAt: string;
     updatedAt: string;
@@ -90,6 +94,7 @@ declare type ScriptRequestMeta = {
     productTypeIdentifier: string | null;
     productTypeName: string | null;
     productNumber: string;
+    productToUpdate: string | null;
     createdBy: string | null;
 };
 
@@ -103,22 +108,19 @@ declare type ScriptUserInfo = {
 
 declare type ScriptGroupInfo = {
     identifier: string;
-    name: string;
-    description: string | null;
-    disabled: boolean | null;
+    groupName: string;
+    disabled: boolean;
 };
 
 declare type ScriptLookupValue = {
     identifier: string;
     name: string;
-    value: string | null;
     disabled: boolean;
 };
 
 declare type ScriptConsumableValue = {
     identifier: string;
     name: string;
-    value: string | null;
     disabled: boolean;
     isUsed: boolean;
 };
@@ -267,7 +269,7 @@ declare interface ScriptExecutionContext {
  * All \`ctx.api\` methods are **async** — the script body runs inside an
  * async function, so \`await\` works at the top level.
  */
-declare const ctx: ScriptExecutionContext;
+declare var ctx: ScriptExecutionContext;
 `;
 
 // ---------------------------------------------------------------------------
@@ -293,8 +295,13 @@ export function registerMonacoTypes(monaco: any): void {
             MONACO_TYPES_DECLARATION,
             REGISTRATION_KEY,
         );
+        monaco.languages.typescript.typescriptDefaults.setCompilerOptions({
+            allowNonTsExtensions: true,
+            target: monaco.languages.typescript.ScriptTarget.ES2020,
+            module: monaco.languages.typescript.ModuleKind.ESNext,
+        });
         monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions({
-            diagnosticCodesToIgnore: [1108, 1308],
+            diagnosticCodesToIgnore: [1108, 1308, 1375, 1378],
         });
     }
 }

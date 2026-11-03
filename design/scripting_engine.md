@@ -87,7 +87,7 @@ All entity identifiers are **uuids** (`string`), except for products which are i
 |---|---|---|
 | `api.request.getValue(dataTypeIdentifier)` | `Promise<any>` | Value of a data type on the current product request, resolved by uuid. `null` if the data type does not exist on this request. |
 | `api.request.getAllValues()` | `Promise<Record<string, any>>` | All values on the current request as `{ dataTypeIdentifier: value }`. |
-| `api.request.meta()` | `Promise<{ identifier, status, productTypeIdentifier, productTypeName, productNumber, createdBy }>` | Metadata about the current product request. |
+| `api.request.meta()` | `Promise<{ identifier, status, productTypeIdentifier, productTypeName, productNumber, productToUpdate, createdBy }>` | Metadata about the current product request. `productToUpdate` is the product number being updated (`product_to_update_from`), or `null` for non-update requests. |
 
 ### 4.2 Products (master data)
 
