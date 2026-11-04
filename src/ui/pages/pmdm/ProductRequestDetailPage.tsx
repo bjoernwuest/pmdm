@@ -565,6 +565,16 @@ export function Component() {
                 throw new Error("Value was modified by another user");
             }
             toast.current?.show({ severity: "success", summary: "Saved", detail: "Value updated", life: 2000 });
+            const validationFailures = result.validationFailures ?? [];
+            if (validationFailures.length > 0) {
+                const names = validationFailures.map((f) => f.dataTypeName).join(", ");
+                toast.current?.show({
+                    severity: "warn",
+                    summary: "Validation failed",
+                    detail: `Approval cleared for ${names}: ${validationFailures[0]!.message}`,
+                    life: 5000,
+                });
+            }
             const respValue = result.value as any;
             const savedVal = respValue.value;
 

@@ -2,6 +2,7 @@
 // with hand-written exports (additional TypeBox schemas, types, constants, ...) —
 // the generator only creates this file if it is missing; it will never
 // overwrite or delete anything you add here afterwards.
+import { Type, type Static } from "@sinclair/typebox";
 import type {DataTypeGroupRoles} from "@/types/_DataTypeType.ts";
 import type {ProductRequestsSelectType, ProductRequestsValuesSelectType} from "@/types/_ProductRequestType.ts";
 import type {HeaderAttribute} from "@/types/ProductType.ts";
@@ -110,6 +111,14 @@ export type ProductRequestDetail = ProductRequestsSelectType & {
     values: ProductRequestValueEnriched[];
     availablePageSizes: number[];
 };
+
+/** A data type whose validate script failed during a full-request pass. */
+export const ProductRequestValidationFailureSchema = Type.Object({
+    dataType: Type.String({ description: "UUID of the data type whose validate script failed." }),
+    dataTypeName: Type.String({ description: "Display name of the failing data type." }),
+    message: Type.String({ description: "Failure message returned by the validate script." }),
+});
+export type ProductRequestValidationFailure = Static<typeof ProductRequestValidationFailureSchema>;
 
 /** Payload for {@link message_MandatoryAndRequestorCanEditUpdated}. */
 export type MandatoryAndRequestorCanEditPayload = {

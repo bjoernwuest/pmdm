@@ -23,8 +23,8 @@ Six categories of stored scripts exist in the system. All six receive the contex
 | **mandatory_script** | `data_types.mandatory_script` / `product_types_data_types.mandatory_script` | all | Determines whether the field is mandatory for the current request context | truthy/falsy |
 | **requestorCanEdit_script** | `data_types.requestor_can_edit_script` / `product_types_data_types.requestor_can_edit_script` | all | Determines whether the request creator can edit this field | truthy/falsy |
 
-- `filter` and `validate` scripts are stored in the database but not yet wired to execution points. This concept covers them so they are design-ready when wiring occurs.
-- `validate` scripts execute **server-side only**. They receive full `ctx`.
+- `filter` scripts are stored in the database but not yet wired to execution points. This concept covers them so they are design-ready when wiring occurs.
+- `validate` scripts execute **server-side only**. They receive full `ctx` (see §5.6).
 
 ---
 
@@ -263,15 +263,28 @@ The default value result is stored in `ProductRequestsValues.defaultValue`. The 
 
 Executed on the server when the UI requests the set of available options for a dropdown. Returns the filtered subset.
 
-### 5.6 `validate` scripts (not yet wired)
+### 5.6 `validate` scripts (wired)
 
-Validation executes **server-side only**, before persisting a value in `updateProductRequestValue`. The script receives full `ctx` — it can query related data via the API to make cross-field validation decisions.
+Validation executes **server-side only**. Every eligible data type's `validate` script runs against the request's current values; the script receives full `ctx` and can query related data via the API to make cross-field decisions. The effective value (stored value, otherwise a usable default) is passed as `ctx.trigger.candidateValue`; `ctx.api.request.getValue()` still reads the persisted value.
+
+Eligibility: the data type is enabled, **not** calculated, has a non-empty `validate` script, and has an effective value (`value` or a usable `defaultValue`).
 
 | Execution point | `ctx.trigger.cause` | `ctx.principal` |
 |---|---|---|
-| Before persisting a value in `updateProductRequestValue` | `"product_request_update"` | The user submitting the value |
+| Edited value in `updateProductRequestValue`, before persisting | `"product_request_update"` | The user submitting the value |
+| After a value change, all other eligible values on the request | `"product_request_update"` | The user submitting the value |
+| After `createProductRequest` inserts the value rows (creation/copy) | `"product_request_create"` | The creator of the product request |
+| Single approve (`approveProductRequestValue`) | `"product_request_approve"` | The approving user |
+| Approve all (`approveAllProductRequestValues`) | `"product_request_approve"` | The approving user |
 
-Return `true` for valid, `false` (or any falsy value) for invalid. On invalid, the update is rejected with an error that propagates to the UI.
+Outcome semantics:
+
+- **Edited data type invalid:** the update is rejected (fail-closed) and nothing is persisted.
+- **Another data type invalid after a value change:** the triggering save still succeeds, but the failing data type's approval is cleared and the break cascades to its dependants. The failures are returned in the update response (`validationFailures`).
+- **Creation/copy invalid:** creation still succeeds; an already auto-approved value (copied, or `editableOnUpdate: false`) has its approval cleared.
+- **Approval invalid:** single approval is rejected with the script message; approve-all silently skips the failing data type.
+
+Return `true` for valid, `false` (or any falsy value) for invalid. A `{ valid: false, message }` object supplies the error message. Script errors and timeouts are treated as failures (`{ valid: false, message: "Validation script error: …" }`), never thrown as engine exceptions.
 
 > The browser-side validation path that was previously proposed is **removed**. The Monaco editor in the UI may still syntax-highlight the script, but execution always happens on the server with full `ctx` available.
 
@@ -334,6 +347,7 @@ The caller passes the DBClient that is in scope:
 A script's output (its return value written to `ProductRequestsValues.value` or `defaultValue`) never triggers another round of script execution. Specifically:
 - Changing a calculated value does **not** trigger recalculation of other calculated values (existing guard: `kind !== DataTypeKind.Calculated`).
 - A defaultProvider recalculation does **not** trigger calculation scripts — only user-initiated value changes (via `updateProductRequestValue`) do.
+- The full-request validation pass runs one `validate` script per eligible data type after a value change, but a validation result never triggers another script round (no recalculation, no additional validation).
 - This prevents infinite loops and cascading side effects. Scripts that depend on other calculated values should read those values via `ctx.api.request.getValue()` within their own script.
 
 ---
@@ -458,7 +472,8 @@ When the timeout fires, the script's async execution continues in the background
 | (new) `recalculateDefaultValues()` in `ProductRequestRepo.ts` | New function mirroring `recalculateOnChangeCalculatedValues()` for `defaultProvider` with `on_change` / `on_change_no_value` modes. Called from `updateProductRequestValue` after the value update. Enforces mode semantics (§5.2). |
 | `getProductRequest()`, `computeActionableSummary()` | `resolveMandatory`/`resolveRequestorCanEdit` calls updated to pass context. |
 | `approveProductRequestValue()` | `resolveMandatory` call updated to pass context with `"product_request_approve"` trigger cause. |
-| `filter` / `validate` scripts | Not yet wired. Context design is ready when they are wired. |
+| `validate` scripts | Wired to value change (edited + full-request pass), creation/copy, and approval; see §5.6. |
+| `filter` scripts | Not yet wired. Context design is ready when they are wired. |
 
 ---
 

@@ -154,7 +154,7 @@ A row is **visible** when ALL of:
 
 **Filterable**: All dropdowns support type-ahead filtering (case-insensitive substring match).
 
-**Save on change**: When the user selects a new value, immediately call `updateProductRequestValue()`. Show a toast on success/error.
+**Save on change**: When the user selects a new value, immediately call `updateProductRequestValue()`. Show a toast on success/error. If the response contains `validationFailures`, keep the success toast and additionally show one warning toast listing the affected data type names and the first failure message. The failing data types' approvals are cleared server-side; the existing `message_ApproveProductRequestValue` subscription plus the debounced silent refresh updates the approval column.
 
 ### 4.4 Approval Column
 
@@ -181,6 +181,7 @@ For each row, show:
 - If `allApproved` is `true`, show a toast "All values approved — request moved to importing"
 - Refresh the whole request detail (silently, without a loading spinner) so dependants become approvable and server-resolved flags stay authoritative
 - `Approve all` retries in passes so a dependant that appears before its prerequisite in row order is still approved in the same call
+- If the data type's `validate` script fails, the server rejects the single approval with `400`; the existing error toast shows the script message. Approve-all silently skips failing data types and does not update the "concurrent modifications" wording; the button state is not pre-disabled because validation is only re-run at approval time.
 
 **Live updates**: Approval and cascade-clearing events trigger the same silent detail refresh (debounced for cascade bursts) instead of patching a single row locally.
 

@@ -24,6 +24,7 @@ import {
     type ProductRequestDetail,
     type ProductRequestValueEnriched,
     type ProductRequestHeaderAttribute,
+    type ProductRequestValidationFailure,
 } from "@/types/ProductRequestType.ts";
 import type { ProductRequestsSelectType as ProductRequestType } from "@/types/_ProductRequestType.ts";
 import type { ProductRequestsValuesInsertType as ProductRequestsValuesInsert } from "@/types/_ProductRequestType.ts";
@@ -37,7 +38,12 @@ import { getLoggedinUserObject } from "@/services/Auth.ts";
 import { buildUserDisplaySql, createProductExportRows } from "@/repo/ProductExportRepo.ts";
 import * as ProductRepo from "@/repo/ProductRepo.ts";
 import * as ScriptEngine from "@/services/ScriptEngine.ts";
-import { ScriptCategory, type ScriptExecutionContext } from "@/types/ScriptEngineType.ts";
+import {
+    ScriptCategory,
+    type ScriptExecutionContext,
+    type ScriptPrincipal,
+    type ScriptTriggerCause,
+} from "@/types/ScriptEngineType.ts";
 import {
     resolveConfig,
     resolveMandatory,
@@ -45,6 +51,8 @@ import {
     resolveIsHeader,
     resolveDisplayRawValue,
     formatHeaderValue,
+    hasRunnableValidation,
+    runValidateScript,
     isApprovableValuePresent,
     isApprovedForDependency,
     canEditProductRequestValue,
@@ -763,6 +771,17 @@ export async function createProductRequest(
                 updatedBy: user.identifier,
             } as ProductRequestsValuesInsert);
     }
+
+    // Validate all eligible values now that the rows exist. Creation itself
+    // still succeeds; a failing auto-approved (copied / editableOnUpdate=false)
+    // value has its approval cleared.
+    await validateRequestValues(
+        tx,
+        created.identifier!,
+        input.productTypeIdentifier,
+        "product_request_create",
+        { userId: user.identifier ?? null, apiKeyIdentifier: null, isApiKey: false },
+    );
 
     // Evaluate Mandatory and RequestorCanEdit scripts for the newly created
     // values so the UI receives status flags without a full detail refetch.
@@ -1721,6 +1740,104 @@ async function computeActionableSummaryFromValues(
 // ---------------------------------------------------------------------------
 
 /**
+ * Runs every eligible data type's `validate` script against the current
+ * request values.
+ *
+ * Eligible data types are enabled, non-calculated, carry a non-empty
+ * `validate` script, and have an effective value (stored value or usable
+ * default). The script sees the effective value as `ctx.trigger.candidateValue`
+ * while `ctx.api.request.getValue()` still reads the persisted value.
+ *
+ * A failure is returned to the caller; approval for the failing data type is
+ * cleared (when it was approved) and the break cascades to its dependants.
+ * Script errors are failures, never exceptions.
+ */
+async function validateRequestValues(
+    tx: DBClient,
+    requestId: string,
+    productType: string,
+    cause: ScriptTriggerCause,
+    principal: ScriptPrincipal,
+    excludeDataType?: string,
+): Promise<ProductRequestValidationFailure[]> {
+    const rows = await tx
+        .select({
+            dataType: ProductRequestsValues.dataType,
+            dataTypeName: DataTypeSchema.name,
+            dataTypeKind: DataTypeSchema.kind,
+            dataTypeDisabled: DataTypeSchema.disabled,
+            value: ProductRequestsValues.value,
+            defaultValue: ProductRequestsValues.defaultValue,
+            approvedBy: ProductRequestsValues.approvedBy,
+            dtConfig: DataTypeSchema.config,
+            ptConfig: ProductTypesDataTypes.config,
+        })
+        .from(ProductRequestsValues)
+        .innerJoin(DataTypeSchema, eq(ProductRequestsValues.dataType, DataTypeSchema.identifier))
+        .leftJoin(ProductTypesDataTypes, and(
+            eq(ProductTypesDataTypes.productType, productType),
+            eq(ProductTypesDataTypes.dataType, ProductRequestsValues.dataType),
+        ))
+        .where(eq(ProductRequestsValues.productRequest, requestId));
+
+    const failures: ProductRequestValidationFailure[] = [];
+
+    for (const row of rows) {
+        if (!row.dataType) continue;
+        if (excludeDataType && row.dataType === excludeDataType) continue;
+
+        const resolvedConfig = resolveConfig(
+            row.dtConfig as Record<string, unknown> | null,
+            row.ptConfig as Record<string, unknown> | null,
+        );
+        if (!hasRunnableValidation({
+            disabled: row.dataTypeDisabled,
+            kind: row.dataTypeKind,
+            value: row.value,
+            defaultValue: row.defaultValue,
+            config: resolvedConfig,
+        })) {
+            continue;
+        }
+
+        const script = (resolvedConfig as { validate: string }).validate;
+        const result = await runValidateScript(tx, script, {
+            cause,
+            productRequestIdentifier: requestId,
+            dataTypeIdentifier: row.dataType,
+            principal,
+        }, resolveDisplayRawValue(row.value, row.defaultValue));
+
+        if (result.valid) continue;
+
+        failures.push({
+            dataType: row.dataType,
+            dataTypeName: row.dataTypeName,
+            message: result.message ?? "Validation failed",
+        });
+
+        if (row.approvedBy !== null) {
+            await tx
+                .update(ProductRequestsValues)
+                .set({ approvedBy: null, approvedAt: null, updatedAt: sql`now()` } as any)
+                .where(and(
+                    eq(ProductRequestsValues.productRequest, requestId),
+                    eq(ProductRequestsValues.dataType, row.dataType),
+                ));
+            PubSub.publish(message_ApproveProductRequestValue, {
+                requestId,
+                dataType: row.dataType,
+                cleared: true,
+            });
+        }
+
+        await cascadeBreakApprovals(tx, requestId, productType, row.dataType);
+    }
+
+    return failures;
+}
+
+/**
  * Updates a single data type value on a product request.
  * Validates permissions and triggers dependent default recalculation.
  */
@@ -1736,6 +1853,7 @@ export async function updateProductRequestValue(
     recalculated: ProductRequestsValuesType[];
     mandatory?: Record<string, boolean>;
     requestorCanEdit?: Record<string, boolean>;
+    validationFailures: ProductRequestValidationFailure[];
 } | null> {
     const user = (await getLoggedinUserObject(tx, claims));
     if (!user) throw new Error("User not found");
@@ -1890,35 +2008,14 @@ export async function updateProductRequestValue(
     // rejects the update.
     const validateScript = (config as { validate?: string } | null | undefined)?.validate;
     if (validateScript && kind !== DataTypeKind.Calculated) {
-        const validateCtx = ScriptEngine.buildContext(tx, {
+        const result = await runValidateScript(tx, validateScript, {
             cause: "product_request_update",
             productRequestIdentifier: requestId,
             dataTypeIdentifier,
-            candidateValue: value,
             principal: { userId: user.identifier ?? null, apiKeyIdentifier: null, isApiKey: false },
-        });
-        let rawResult: unknown;
-        try {
-            rawResult = await ScriptEngine.execute(tx, validateScript, validateCtx, ScriptCategory.Validate, { throwOnError: true });
-        } catch (e) {
-            throw new Error(`Validation script error: ${e instanceof Error ? e.message : String(e)}`);
-        }
-        // Coerce the result defensively into the ValidateScriptResult contract.
-        let valid: boolean;
-        let message: string | undefined;
-        if (rawResult !== null && typeof rawResult === "object") {
-            const r = rawResult as { valid?: unknown; message?: unknown };
-            valid = r.valid === true;
-            message = typeof r.message === "string" ? r.message : undefined;
-            if (r.valid === undefined) {
-                valid = false;
-                message = message ?? "Invalid validator return";
-            }
-        } else {
-            valid = Boolean(rawResult);
-        }
-        if (!valid) {
-            throw new Error(message ?? "Validation failed");
+        }, value);
+        if (!result.valid) {
+            throw new Error(result.message ?? "Validation failed");
         }
     }
 
@@ -1992,6 +2089,21 @@ export async function updateProductRequestValue(
         recalculated = await recalculateOnChangeCalculatedValues(tx, user.identifier!, requestId, updateCtx);
     }
 
+    // Run every eligible data type's validate script against the current
+    // request values. The edited value was already validated above, so exclude
+    // it from this pass. A failure clears the failing data type's approval and
+    // cascades to its dependants; the triggering save still succeeds.
+    const validationFailures = request[0]!.productType
+        ? await validateRequestValues(
+            tx,
+            requestId,
+            request[0]!.productType!,
+            "product_request_update",
+            { userId: user.identifier ?? null, apiKeyIdentifier: null, isApiKey: false },
+            dataTypeIdentifier,
+        )
+        : [];
+
     // Re-evaluate mandatory & requestorCanEdit scripts for all values.
     // Run unconditionally — these scripts only read data, no mutation cascade.
     let mandatory: Record<string, boolean> | undefined;
@@ -2012,7 +2124,7 @@ export async function updateProductRequestValue(
         if (devMode) console.error("Mandatory/requestorCanEdit re-evaluation failed:", e);
     }
 
-    return { value: updated as ProductRequestsValuesType, recalculated, mandatory, requestorCanEdit };
+    return { value: updated as ProductRequestsValuesType, recalculated, mandatory, requestorCanEdit, validationFailures };
 }
 
 // ---------------------------------------------------------------------------
@@ -2477,6 +2589,7 @@ export async function approveProductRequestValue(
             updatedBy: ProductRequestsValues.updatedBy,
             updatedAt: ProductRequestsValues.updatedAt,
             dataTypeKind: DataTypeSchema.kind,
+            dataTypeDisabled: DataTypeSchema.disabled,
             dataTypeConfig: DataTypeSchema.config,
             ptConfig: ProductTypesDataTypes.config,
             dataTypeMandatory: DataTypeSchema.mandatory,
@@ -2528,6 +2641,35 @@ export async function approveProductRequestValue(
 
     // Validate previous-approval prerequisites
     await validatePreviousApprovals(tx, request[0]!.productType!, requestId, dataTypeIdentifier);
+
+    // Re-run the data type's own validate script against its current effective
+    // value. Fail-closed: the approval is rejected with the script message.
+    const approveConfig = resolveConfig(
+        row.dataTypeConfig as Record<string, unknown> | null,
+        row.ptConfig as Record<string, unknown> | null,
+    );
+    if (hasRunnableValidation({
+        disabled: row.dataTypeDisabled,
+        kind: row.dataTypeKind,
+        value: row.value,
+        defaultValue: row.defaultValue,
+        config: approveConfig,
+    })) {
+        const validation = await runValidateScript(
+            tx,
+            (approveConfig as { validate: string }).validate,
+            {
+                cause: "product_request_approve",
+                productRequestIdentifier: requestId,
+                dataTypeIdentifier,
+                principal: { userId: user.identifier ?? null, apiKeyIdentifier: null, isApiKey: false },
+            },
+            resolveDisplayRawValue(row.value, row.defaultValue),
+        );
+        if (!validation.valid) {
+            throw new Error(validation.message ?? "Validation failed");
+        }
+    }
 
     // Update approval
     const [updated] = await tx
@@ -2595,6 +2737,7 @@ export async function approveAllProductRequestValues(
             approvedBy: ProductRequestsValues.approvedBy,
             updatedAt: ProductRequestsValues.updatedAt,
             dataTypeKind: DataTypeSchema.kind,
+            dataTypeDisabled: DataTypeSchema.disabled,
             dataTypeConfig: DataTypeSchema.config,
             ptConfig: ProductTypesDataTypes.config,
             dataTypeMandatory: DataTypeSchema.mandatory,
@@ -2653,6 +2796,11 @@ export async function approveAllProductRequestValues(
             if (approvedForDependency.has(dt)) continue;
             if (excluded.has(dt)) continue;
 
+            const resolvedConfig = resolveConfig(
+                v.dataTypeConfig as Record<string, unknown> | null,
+                v.ptConfig as Record<string, unknown> | null,
+            );
+
             // Resolve mandatory; only require a value for mandatory fields
             const isMandatory = await resolveMandatory(
                 tx,
@@ -2666,10 +2814,7 @@ export async function approveAllProductRequestValues(
                 value: v.value,
                 defaultValue: v.defaultValue,
                 kind: v.dataTypeKind,
-                config: resolveConfig(
-                    v.dataTypeConfig as Record<string, unknown> | null,
-                    v.ptConfig as Record<string, unknown> | null,
-                ),
+                config: resolvedConfig,
             })) {
                 excluded.add(dt);
                 continue;
@@ -2697,6 +2842,33 @@ export async function approveAllProductRequestValues(
                 }
                 excluded.add(dt);
                 continue;
+            }
+
+            // Re-run the data type's own validate script. A failure silently
+            // excludes this candidate from approval; it must not be reported
+            // as a concurrent modification.
+            if (hasRunnableValidation({
+                disabled: v.dataTypeDisabled,
+                kind: v.dataTypeKind,
+                value: v.value,
+                defaultValue: v.defaultValue,
+                config: resolvedConfig,
+            })) {
+                const validation = await runValidateScript(
+                    tx,
+                    (resolvedConfig as { validate: string }).validate,
+                    {
+                        cause: "product_request_approve",
+                        productRequestIdentifier: requestId,
+                        dataTypeIdentifier: dt,
+                        principal: { userId: user.identifier ?? null, apiKeyIdentifier: null, isApiKey: false },
+                    },
+                    resolveDisplayRawValue(v.value, v.defaultValue),
+                );
+                if (!validation.valid) {
+                    excluded.add(dt);
+                    continue;
+                }
             }
 
             // Approve (also update last-editor audit fields)

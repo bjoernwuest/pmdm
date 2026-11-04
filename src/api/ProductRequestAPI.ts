@@ -34,6 +34,7 @@ import {
     UnauthenticatedErrorResponseSchema,
 } from "@/types/ApiType.ts";
 import { ConsumablesValuesSelectSchema } from "@/types/ConsumableType.ts";
+import { ProductRequestValidationFailureSchema } from "@/types/ProductRequestType.ts";
 import { status, t } from "elysia";
 
 /**
@@ -581,6 +582,7 @@ export default function register(app: ApiInstance): void {
                 recalculated: result.recalculated,
                 mandatory: result.mandatory,
                 requestorCanEdit: result.requestorCanEdit,
+                validationFailures: result.validationFailures,
             };
         } catch (e: any) {
             if (e instanceof PermissionDeniedError) {
@@ -601,7 +603,7 @@ export default function register(app: ApiInstance): void {
             tags: ["Product Requests"],
             summary: "Update a data type value on a product request",
             description:
-                "Updates the value for a specific data type on an open product request. Authorization is role-based: requires Writer role or requestorCanEdit permission on the data type. Uses optimistic locking via knownUpdatedAt — returns 409 if the value was modified by another user.",
+                "Updates the value for a specific data type on an open product request. The validate script of the edited data type runs first; a failure rejects the update with 400. After the update, every other eligible data type's validate script runs and any failure clears that data type's approval (cascading to dependants) without failing the save; the failures are returned in validationFailures. Authorization is role-based: requires Writer role or requestorCanEdit permission on the data type. Uses optimistic locking via knownUpdatedAt — returns 409 if the value was modified by another user.",
             parameters: [
                 { name: "X-API-Key", in: "header", description: "API key used for authentication.", schema: { type: "string", example: "your-api-key" }, required: false },
                 {
@@ -626,7 +628,10 @@ export default function register(app: ApiInstance): void {
                 recalculated: t.Any(),
                 mandatory: t.Optional(t.Any()),
                 requestorCanEdit: t.Optional(t.Any()),
-            }, { description: "The updated value with recalculated data, mandatory flag, and requestorCanEdit flag." }),
+                validationFailures: t.Array(ProductRequestValidationFailureSchema, {
+                    description: "Data types whose validate script failed after the save; their approvals were cleared.",
+                }),
+            }, { description: "The updated value with recalculated data, mandatory flag, requestorCanEdit flag, and cross-field validation failures." }),
             400: BadRequestErrorResponseSchema,
             401: UnauthenticatedErrorResponseSchema,
             403: ForbiddenErrorResponseSchema,

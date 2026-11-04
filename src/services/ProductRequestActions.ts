@@ -15,7 +15,11 @@
 import type { DBClient } from "@/services/DatabaseDriver.ts";
 import * as ScriptEngine from "@/services/ScriptEngine.ts";
 import { DataTypeKind, YesNoScript } from "@/types/DataTypeType.ts";
-import { ScriptCategory, type ScriptExecutionContext } from "@/types/ScriptEngineType.ts";
+import {
+    ScriptCategory,
+    type ScriptExecutionContext,
+    type ValidateScriptResult,
+} from "@/types/ScriptEngineType.ts";
 
 // ---------------------------------------------------------------------------
 // Pure config / emptiness helpers
@@ -70,6 +74,85 @@ export function hasEffectiveValue(input: {
     return input.defaultValue !== null
         && input.defaultValue !== undefined
         && input.defaultValue !== "null";
+}
+
+// ---------------------------------------------------------------------------
+// Validate-script helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Coerces a raw validate-script return value into the
+ * {@link ValidateScriptResult} contract.
+ *
+ * - object with `valid`: `valid` must be exactly `true`; `message` is used
+ *   when it is a string
+ * - object without `valid`: invalid (defensive — a script that returns an
+ *   arbitrary object must not silently pass)
+ * - anything else: `Boolean(raw)`
+ */
+export function normalizeValidateScriptResult(raw: unknown): ValidateScriptResult {
+    if (raw !== null && typeof raw === "object") {
+        const r = raw as { valid?: unknown; message?: unknown };
+        const message = typeof r.message === "string" ? r.message : undefined;
+        if (r.valid === undefined) {
+            return { valid: false, message: message ?? "Invalid validator return" };
+        }
+        return { valid: r.valid === true, message };
+    }
+    return { valid: Boolean(raw) };
+}
+
+/**
+ * Whether a data type participates in the full-request validation pass:
+ * enabled, not calculated, with a non-empty `validate` script and an effective
+ * value (stored value or usable default).
+ */
+export function hasRunnableValidation(input: {
+    disabled: boolean;
+    kind: string;
+    value: unknown;
+    defaultValue: unknown;
+    config?: Record<string, unknown> | null;
+}): boolean {
+    if (input.disabled) return false;
+    if (input.kind === DataTypeKind.Calculated) return false;
+    const script = (input.config as { validate?: unknown } | null | undefined)?.validate;
+    if (typeof script !== "string" || script.trim().length === 0) return false;
+    return hasEffectiveValue(input);
+}
+
+export type ValidateScriptScenario = Omit<ScriptEngine.BuildContextScenario, "candidateValue">;
+
+/**
+ * Executes a `validate` script against `candidateValue`, fail-closed.
+ *
+ * Builds a fresh context from `scenario`, passes the candidate through
+ * `ctx.trigger.candidateValue`, and converts script errors/timeouts into
+ * `{ valid: false, message: "Validation script error: …" }` rather than
+ * throwing.
+ */
+export async function runValidateScript(
+    db: DBClient,
+    script: string,
+    scenario: ValidateScriptScenario,
+    candidateValue: unknown,
+): Promise<ValidateScriptResult> {
+    try {
+        const ctx = ScriptEngine.buildContext(db, { ...scenario, candidateValue });
+        const raw = await ScriptEngine.execute(
+            db,
+            script,
+            ctx,
+            ScriptCategory.Validate,
+            { throwOnError: true },
+        );
+        return normalizeValidateScriptResult(raw);
+    } catch (e) {
+        return {
+            valid: false,
+            message: `Validation script error: ${e instanceof Error ? e.message : String(e)}`,
+        };
+    }
 }
 
 // ---------------------------------------------------------------------------

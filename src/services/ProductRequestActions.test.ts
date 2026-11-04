@@ -5,7 +5,9 @@ import {
     canProvideProductRequestValue,
     formatHeaderValue,
     hasEffectiveValue,
+    hasRunnableValidation,
     isEmptyValue,
+    normalizeValidateScriptResult,
     isApprovableValuePresent,
     isApprovedForDependency,
     resolveConfig,
@@ -363,6 +365,96 @@ describe("formatHeaderValue", () => {
     it("renders strings and calculated values raw", () => {
         expect(formatHeaderValue({ value: "hello", defaultValue: null, kind: "string" })).toBe("hello");
         expect(formatHeaderValue({ value: 42, defaultValue: null, kind: "calculated" })).toBe("42");
+    });
+});
+
+describe("normalizeValidateScriptResult", () => {
+    it("accepts boolean results", () => {
+        expect(normalizeValidateScriptResult(true)).toEqual({ valid: true, message: undefined });
+        expect(normalizeValidateScriptResult(false)).toEqual({ valid: false, message: undefined });
+    });
+
+    it("treats truthy non-boolean results as valid", () => {
+        expect(normalizeValidateScriptResult("yes").valid).toBe(true);
+        expect(normalizeValidateScriptResult(1).valid).toBe(true);
+        expect(normalizeValidateScriptResult(null).valid).toBe(false);
+        expect(normalizeValidateScriptResult(0).valid).toBe(false);
+    });
+
+    it("reads the object contract", () => {
+        expect(normalizeValidateScriptResult({ valid: true, message: "ok" })).toEqual({ valid: true, message: "ok" });
+        expect(normalizeValidateScriptResult({ valid: false, message: "nope" })).toEqual({ valid: false, message: "nope" });
+    });
+
+    it("requires valid to be exactly true", () => {
+        expect(normalizeValidateScriptResult({ valid: "true" }).valid).toBe(false);
+        expect(normalizeValidateScriptResult({ valid: 1 }).valid).toBe(false);
+    });
+
+    it("treats an object without valid as invalid", () => {
+        expect(normalizeValidateScriptResult({})).toEqual({ valid: false, message: "Invalid validator return" });
+        expect(normalizeValidateScriptResult({ message: "custom" })).toEqual({ valid: false, message: "custom" });
+    });
+});
+
+describe("hasRunnableValidation", () => {
+    const base = {
+        disabled: false,
+        kind: "string",
+        value: "x",
+        defaultValue: null,
+        config: { validate: "return true;" },
+    };
+
+    it("is true for an enabled, non-calculated type with a script and a value", () => {
+        expect(hasRunnableValidation(base)).toBe(true);
+    });
+
+    it("is false for a disabled data type", () => {
+        expect(hasRunnableValidation({ ...base, disabled: true })).toBe(false);
+    });
+
+    it("is false for a calculated data type", () => {
+        expect(hasRunnableValidation({ ...base, kind: "calculated" })).toBe(false);
+    });
+
+    it("is false without a script or with a blank script", () => {
+        expect(hasRunnableValidation({ ...base, config: null })).toBe(false);
+        expect(hasRunnableValidation({ ...base, config: {} })).toBe(false);
+        expect(hasRunnableValidation({ ...base, config: { validate: "" } })).toBe(false);
+        expect(hasRunnableValidation({ ...base, config: { validate: "   " } })).toBe(false);
+    });
+
+    it("is false for an empty value without a usable default", () => {
+        expect(hasRunnableValidation({ ...base, value: null, defaultValue: null })).toBe(false);
+        expect(hasRunnableValidation({ ...base, value: "", defaultValue: "null" })).toBe(false);
+        expect(hasRunnableValidation({ ...base, value: [], kind: "lookup", defaultValue: "null" })).toBe(false);
+    });
+
+    it("is true for an empty value with a usable default", () => {
+        expect(hasRunnableValidation({ ...base, value: null, defaultValue: "fallback" })).toBe(true);
+        expect(hasRunnableValidation({ ...base, value: null, defaultValue: "" })).toBe(true);
+    });
+
+    it("treats null as present for permitEmpty booleans", () => {
+        expect(hasRunnableValidation({
+            ...base,
+            kind: "boolean",
+            value: null,
+            defaultValue: null,
+            config: { validate: "return true;", permitEmpty: true },
+        })).toBe(true);
+    });
+});
+
+describe("validate candidate selection", () => {
+    it("uses the stored value over the default", () => {
+        expect(resolveDisplayRawValue("stored", "default")).toBe("stored");
+    });
+
+    it("uses the default when the stored value is absent", () => {
+        expect(resolveDisplayRawValue(null, "default")).toBe("default");
+        expect(resolveDisplayRawValue(null, "null")).toBe(null);
     });
 });
 

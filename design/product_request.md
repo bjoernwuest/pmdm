@@ -95,6 +95,7 @@ A data type value can be **approved** by a user when:
 - "Calculated" data types are always considered approved (no approval action needed)
 - AND every configured previous-approval prerequisite is already approved on the request; a calculated prerequisite counts as approved
 - AND (when the data type is mandatory for the user) a value or default value is present — `ProductRequestsValues.value` is not empty, or `ProductRequestsValues.defaultValue` is not null/`"null"`
+- AND the data type's `validate` script accepts its current effective value (when a runnable script and value exist). This gate is enforced server-side at approval time, not encoded in `canApproveProductRequestValue`: a failing value can still render an enabled Approve button and is rejected on click.
 
 This is computed server-side by `canApproveProductRequestValue` in [`src/services/ProductRequestActions.ts`](../src/services/ProductRequestActions.ts).
 
@@ -139,6 +140,17 @@ User with `role=cancel` in [`ProductTypesPermission`](../src/schema/ProductType.
 - **"Copy from" requests**: Initialize values from the source product; only calculate defaults where no value was copied
 - **Calculated data types**: Use `script` function (not `defaultProvider`). For update requests with `editableOnUpdate: false`, use the existing value from the product being updated.
 - Calculated data type scripts execute on creation and on every value change (mode `OnChange`)
+
+### 11. Cross-Field Validation
+
+`validate` scripts are executed server-side at four points (see [`scripting_engine.md`](scripting_engine.md) §5.6):
+
+- **Edited value**: before persisting; a failure rejects the save and nothing changes.
+- **Full-request pass**: after recalculating defaults and on-change calculated values, every other eligible data type's script runs against the request's current values. A failure clears that data type's approval (when set) and cascades to its dependants; the save still succeeds, and the failures are returned in the update response (`validationFailures`).
+- **Creation/copy**: after the value rows are inserted. Creation still succeeds; an auto-approved failing value has its approval cleared.
+- **Approval**: the approved data type's own script is re-run. Single approval is rejected with the script message; approve-all silently skips failing data types (they are not reported as concurrent modifications).
+
+A cleared approval is **not** restored automatically when the failing condition later passes; the value must be approved explicitly again.
 
 ---
 

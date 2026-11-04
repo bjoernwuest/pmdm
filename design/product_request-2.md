@@ -113,17 +113,33 @@ Updates a single data type value on a product request.
 **Request Body**:
 ```typescript
 {
-    value: unknown;   // JSON value matching the data type kind
+    value: unknown;          // JSON value matching the data type kind
+    knownUpdatedAt: string;  // optimistic-lock token
 }
 ```
 
 **Logic**:
 1. Load the product request, verify it's `open`
-2. Validate the new value against the data type config (min, max, type, etc.)
-3. Call `ProductRequestRepo.updateProductRequestValue(tx, claims, requestId, dataTypeId, value)` in a transaction
-4. Return the updated value row
+2. Validate the new value against the data type config (type, config rules)
+3. Run the edited data type's `validate` script; a failure rejects the update (`400`) and nothing is persisted
+4. Update the value, cascade the approval break, recalculate defaults and on-change calculated values
+5. Run every other eligible data type's `validate` script against the current values; for each failure clear that data type's approval and cascade the break
+6. Re-evaluate mandatory / requestorCanEdit and return the result
 
-**Response**: `ProductRequestValueEnriched`
+**Response**:
+```typescript
+{
+    value: ProductRequestValueEnriched;
+    recalculated: ProductRequestValueEnriched[];
+    mandatory?: Record<string, boolean>;
+    requestorCanEdit?: Record<string, boolean>;
+    validationFailures: Array<{
+        dataType: string;
+        dataTypeName: string;
+        message: string;
+    }>;
+}
+```
 
 ### 1.6 Route: `POST /api/product-requests/:id/approve/:dataTypeIdentifier` — Approve Single
 
@@ -131,7 +147,14 @@ Approves a single data type value.
 
 **Auth**: Authorization checked inside repo (Approver role).
 
-**Request Body**: None
+**Request Body**:
+```typescript
+{
+    knownUpdatedAt: string;  // optimistic-lock token
+}
+```
+
+**Logic**: After the mandatory, previous-approval, and optimistic-lock gates, the data type's `validate` script is re-run against its current effective value. A failure rejects the approval with `400` and the script message.
 
 **Response**:
 ```typescript
@@ -147,10 +170,13 @@ Approves all unapproved values the user can approve.
 
 **Auth**: Authorization checked inside repo (Approver role).
 
+**Logic**: Each candidate must also pass its own `validate` script. A failing data type is silently excluded from this run (it is not added to `skippedDataTypeIdentifiers`, which is reserved for optimistic-lock mismatches) and the remaining candidates are still approved.
+
 **Response**:
 ```typescript
 {
     approvedCount: number;
+    skippedDataTypeIdentifiers: string[];  // optimistic-lock mismatches only
     allApproved: boolean;
 }
 ```

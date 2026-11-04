@@ -4,6 +4,7 @@ import type {
     ProductRequestValueEnriched,
     ProductRequestDetail,
     ProductRequestHeaderAttribute,
+    ProductRequestValidationFailure,
 } from "@/types/ProductRequestType.ts";
 import type { LookupValue, ConsumableValue } from "@/types/ConfigurationTypes.ts";
 
@@ -33,6 +34,7 @@ export type UpdateProductRequestValueResponse = {
     recalculated: ProductRequestValueEnriched[];
     mandatory?: Record<string, boolean>;
     requestorCanEdit?: Record<string, boolean>;
+    validationFailures: ProductRequestValidationFailure[];
 };
 
 export type ApproveProductRequestValueResponse = {
