@@ -734,44 +734,44 @@ function buildProductValueCondition(dtId: string, op: string, val: unknown, vals
     switch (op) {
         case "=":
             return ci
-                ? `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text ILIKE '${escapeSql(val)}')`
-                : `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text = '${escapeSql(val)}')`;
+                ? `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') ILIKE '${escapeSql(val)}')`
+                : `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') = '${escapeSql(val)}')`;
         case "!=":
             return ci
-                ? `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text NOT ILIKE '${escapeSql(val)}')`
-                : `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text != '${escapeSql(val)}')`;
+                ? `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') NOT ILIKE '${escapeSql(val)}')`
+                : `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') != '${escapeSql(val)}')`;
         case ">":
-            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value::text)::numeric > ${Number(val)})`;
+            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND ((pv.value #>> '{}'))::numeric > ${Number(val)})`;
         case ">=":
-            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value::text)::numeric >= ${Number(val)})`;
+            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND ((pv.value #>> '{}'))::numeric >= ${Number(val)})`;
         case "<":
-            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value::text)::numeric < ${Number(val)})`;
+            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND ((pv.value #>> '{}'))::numeric < ${Number(val)})`;
         case "<=":
-            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value::text)::numeric <= ${Number(val)})`;
+            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND ((pv.value #>> '{}'))::numeric <= ${Number(val)})`;
         case "CONTAINS":
-            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text ${likeOp} '%${escapeSql(val)}%')`;
+            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') ${likeOp} '%${escapeSql(val)}%')`;
         case "NOT CONTAINS":
-            return `NOT EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text ${likeOp} '%${escapeSql(val)}%')`;
+            return `NOT EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') ${likeOp} '%${escapeSql(val)}%')`;
         case "STARTS WITH":
-            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text ${likeOp} '${escapeSql(val)}%')`;
+            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') ${likeOp} '${escapeSql(val)}%')`;
         case "ENDS WITH":
-            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text ${likeOp} '%${escapeSql(val)}')`;
+            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') ${likeOp} '%${escapeSql(val)}')`;
         case "REGEX":
             return ci
-                ? `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text ~* '${escapeSql(val)}')`
-                : `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text ~ '${escapeSql(val)}')`;
+                ? `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') ~* '${escapeSql(val)}')`
+                : `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') ~ '${escapeSql(val)}')`;
         case "NOT REGEX":
             return ci
-                ? `NOT EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text ~* '${escapeSql(val)}')`
-                : `NOT EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text ~ '${escapeSql(val)}')`;
+                ? `NOT EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') ~* '${escapeSql(val)}')`
+                : `NOT EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') ~ '${escapeSql(val)}')`;
         case "TRUE":
-            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text = 'true')`;
+            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') = 'true')`;
         case "FALSE":
-            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text = 'false')`;
+            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') = 'false')`;
         case "NOT TRUE":
-            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value::text != 'true' OR pv.value IS NULL))`;
+            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND ((pv.value #>> '{}') != 'true' OR pv.value IS NULL))`;
         case "NOT FALSE":
-            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value::text != 'false' OR pv.value IS NULL))`;
+            return `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND ((pv.value #>> '{}') != 'false' OR pv.value IS NULL))`;
         case "EMPTY":
             return `NOT EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value IS NOT NULL)`;
         case "NOT EMPTY":
@@ -780,14 +780,14 @@ function buildProductValueCondition(dtId: string, op: string, val: unknown, vals
             if (!vals || vals.length === 0) return null;
             const escIn = vals.map((v: any) => `'${escapeSql(v)}'`).join(", ");
             return ci
-                ? `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text ILIKE ANY(ARRAY[${escIn}]))`
-                : `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text IN (${escIn}))`;
+                ? `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') ILIKE ANY(ARRAY[${escIn}]))`
+                : `EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') IN (${escIn}))`;
         case "NOT IN":
             if (!vals || vals.length === 0) return null;
             const escNotIn = vals.map((v: any) => `'${escapeSql(v)}'`).join(", ");
             return ci
-                ? `NOT EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text ILIKE ANY(ARRAY[${escNotIn}]))`
-                : `NOT EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND pv.value::text IN (${escNotIn}))`;
+                ? `NOT EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') ILIKE ANY(ARRAY[${escNotIn}]))`
+                : `NOT EXISTS (SELECT 1 FROM products_values pv WHERE pv.product_number = products.product_number AND pv.data_type_identifier = '${dtId}' AND (pv.value #>> '{}') IN (${escNotIn}))`;
         default: return null;
     }
 }
