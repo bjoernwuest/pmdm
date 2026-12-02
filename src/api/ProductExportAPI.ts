@@ -825,6 +825,12 @@ function buildRequestColumnCondition(col: string, op: string, val: unknown, vals
             return ci ? `${table}.${col}::text ~* '${escapeSql(val)}'` : `${table}.${col}::text ~ '${escapeSql(val)}'`;
         case "NOT REGEX":
             return ci ? `${table}.${col}::text !~* '${escapeSql(val)}'` : `${table}.${col}::text !~ '${escapeSql(val)}'`;
+        case "IN":
+        case "NOT IN": {
+            if (!vals || vals.length === 0) return null;
+            const list = vals.map((v: any) => `'${escapeSql(v)}'`).join(", ");
+            return `${op === "NOT IN" ? "NOT " : ""}(${table}.${col}::text ${ci ? `ILIKE ANY(ARRAY[${list}])` : `IN (${list})`})`;
+        }
         case "EMPTY": return `(${table}.${col} IS NULL OR ${table}.${col}::text = '')`;
         case "NOT EMPTY": return `(${table}.${col} IS NOT NULL AND ${table}.${col}::text != '')`;
         default: return null;
@@ -837,28 +843,34 @@ function buildRequestValueCondition(dtId: string, op: string, val: unknown, vals
     switch (op) {
         case "=":
             return ci
-                ? `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value::text ILIKE '${escapeSql(val)}')`
-                : `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value::text = '${escapeSql(val)}')`;
+                ? `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') ILIKE '${escapeSql(val)}')`
+                : `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') = '${escapeSql(val)}')`;
         case "!=":
             return ci
-                ? `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value::text NOT ILIKE '${escapeSql(val)}')`
-                : `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value::text != '${escapeSql(val)}')`;
+                ? `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') NOT ILIKE '${escapeSql(val)}')`
+                : `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') != '${escapeSql(val)}')`;
         case "CONTAINS":
-            return `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value::text ${likeOp} '%${escapeSql(val)}%')`;
+            return `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') ${likeOp} '%${escapeSql(val)}%')`;
         case "NOT CONTAINS":
-            return `NOT EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value::text ${likeOp} '%${escapeSql(val)}%')`;
+            return `NOT EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') ${likeOp} '%${escapeSql(val)}%')`;
         case "STARTS WITH":
-            return `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value::text ${likeOp} '${escapeSql(val)}%')`;
+            return `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') ${likeOp} '${escapeSql(val)}%')`;
         case "ENDS WITH":
-            return `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value::text ${likeOp} '%${escapeSql(val)}')`;
+            return `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') ${likeOp} '%${escapeSql(val)}')`;
         case "REGEX":
             return ci
-                ? `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value::text ~* '${escapeSql(val)}')`
-                : `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value::text ~ '${escapeSql(val)}')`;
+                ? `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') ~* '${escapeSql(val)}')`
+                : `EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') ~ '${escapeSql(val)}')`;
         case "NOT REGEX":
             return ci
-                ? `NOT EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value::text ~* '${escapeSql(val)}')`
-                : `NOT EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value::text ~ '${escapeSql(val)}')`;
+                ? `NOT EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') ~* '${escapeSql(val)}')`
+                : `NOT EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') ~ '${escapeSql(val)}')`;
+        case "IN":
+        case "NOT IN": {
+            if (!vals || vals.length === 0) return null;
+            const list = vals.map((v: any) => `'${escapeSql(v)}'`).join(", ");
+            return `${op === "NOT IN" ? "NOT " : ""}EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND (prv.value #>> '{}') ${ci ? `ILIKE ANY(ARRAY[${list}])` : `IN (${list})`})`;
+        }
         case "EMPTY":
             return `NOT EXISTS (SELECT 1 FROM ${table} prv WHERE prv.product_request = product_requests.identifier AND prv.data_type = '${dtId}' AND prv.value IS NOT NULL)`;
         case "NOT EMPTY":

@@ -83,10 +83,11 @@ const OPERATORS_BY_KIND: Record<string, string[]> = {
     boolean: ["TRUE", "FALSE", "NOT TRUE", "NOT FALSE", "EMPTY", "NOT EMPTY"],
     numeric: ["=", "!=", ">", ">=", "<", "<=", "EMPTY", "NOT EMPTY"],
     string: ["=", "!=", "CONTAINS", "NOT CONTAINS", "STARTS WITH", "ENDS WITH", "REGEX", "NOT REGEX", "EMPTY", "NOT EMPTY"],
-    lookup: ["=", "!=", "CONTAINS", "NOT CONTAINS", "STARTS WITH", "ENDS WITH", "EMPTY", "NOT EMPTY"],
-    consumable: ["=", "!=", "CONTAINS", "NOT CONTAINS", "STARTS WITH", "ENDS WITH", "EMPTY", "NOT EMPTY"],
-    product: ["=", "!=", "CONTAINS", "NOT CONTAINS", "STARTS WITH", "ENDS WITH", "EMPTY", "NOT EMPTY"],
-    __pseudo__: ["=", "!=", "CONTAINS", "NOT CONTAINS", "STARTS WITH", "ENDS WITH", "REGEX", "NOT REGEX", "EMPTY", "NOT EMPTY"],
+    // Reference kinds pick a value from a list, so only exact-match operators make sense.
+    lookup: ["=", "!=", "IN", "NOT IN", "EMPTY", "NOT EMPTY"],
+    consumable: ["=", "!=", "IN", "NOT IN", "EMPTY", "NOT EMPTY"],
+    product: ["=", "!=", "IN", "NOT IN", "EMPTY", "NOT EMPTY"],
+    productType: ["=", "!=", "IN", "NOT IN", "EMPTY", "NOT EMPTY"],
 };
 
 /** Operators that can be made case-insensitive for string/text-like criteria */
@@ -140,12 +141,12 @@ function buildCombinedOptions(
     productTypes: ProductTypeMeta[],
 ): CombinedOption[] {
     const options: CombinedOption[] = [
-        { label: "Product Number", value: PSEUDO_DT_PRODUCT_NUMBER, kind: "__pseudo__" },
+        { label: "Product Number", value: PSEUDO_DT_PRODUCT_NUMBER, kind: "string" },
     ];
 
     // Only show Product Type as rule if there are product types loaded
     if (productTypes.length > 0) {
-        options.push({ label: "Product Type", value: PSEUDO_DT_PRODUCT_TYPE, kind: "__pseudo__" });
+        options.push({ label: "Product Type", value: PSEUDO_DT_PRODUCT_TYPE, kind: "productType" });
     }
 
     for (const dt of dataTypes) {
@@ -309,7 +310,8 @@ const QueryBuilder: React.FC<QueryBuilderProps> = ({
 
     // Get kind for a node identifier (pseudo or real)
     function getKindForIdentifier(identifier: string): string {
-        if (identifier === PSEUDO_DT_PRODUCT_NUMBER || identifier === PSEUDO_DT_PRODUCT_TYPE) return "__pseudo__";
+        if (identifier === PSEUDO_DT_PRODUCT_NUMBER) return "string";
+        if (identifier === PSEUDO_DT_PRODUCT_TYPE) return "productType";
         const dt = dataTypes.find((d) => d.identifier === identifier);
         return dt?.kind ?? "string";
     }
@@ -317,7 +319,7 @@ const QueryBuilder: React.FC<QueryBuilderProps> = ({
     // Check if an operator supports case insensitivity
     function supportsCaseInsensitive(node: RuleNode): boolean {
         const kind = getKindForIdentifier(node.dataTypeIdentifier ?? "");
-        if (kind === "boolean") return false;
+        if (kind !== "string" && kind !== "calculated") return false; // numeric, boolean and reference kinds
         return node.operator ? CASE_INSENSITIVE_OPERATORS.has(node.operator) : false;
     }
 
@@ -328,8 +330,8 @@ const QueryBuilder: React.FC<QueryBuilderProps> = ({
         const isMulti = node.operator === "IN" || node.operator === "NOT IN";
         const hasError = !!validationErrors[node.id];
 
-        // Show dropdown for =/!= and IN/NOT IN on lookup/consumable/product/pseudo types
-        const isDropdownableKind = kind === "lookup" || kind === "consumable" || kind === "product" || kind === "__pseudo__";
+        // Show dropdown for reference kinds; free-text kinds (string, numeric, Product Number) get an input
+        const isDropdownableKind = kind === "lookup" || kind === "consumable" || kind === "product" || kind === "productType";
         const dt = combinedOptions.find((d) => d.value === node.dataTypeIdentifier);
         const lookupKey = (kind === "lookup" || kind === "consumable") ? dt?.lookupTypeIdentifier : null;
         const productKey = kind === "product" ? "__all_products__" : null;
@@ -388,7 +390,7 @@ const QueryBuilder: React.FC<QueryBuilderProps> = ({
                     style={{ minWidth: "120px" }}
                 />
 
-                {/* Case-insensitive checkbox for string/pseudo-like data types */}
+                {/* Case-insensitive checkbox for free-text string criteria */}
                 {needsValue && supportsCaseInsensitive(node) && (
                     <div style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
                         <Checkbox
@@ -402,7 +404,7 @@ const QueryBuilder: React.FC<QueryBuilderProps> = ({
                     </div>
                 )}
 
-                {/* Value input: Dropdown/MultiSelect for lookup/consumable/product/pseudo; InputText otherwise */}
+                {/* Value input: Dropdown/MultiSelect for reference kinds; InputText otherwise */}
                 {needsValue && isDropdownableKind && !isMulti && (
                     <Dropdown
                         value={node.value}
